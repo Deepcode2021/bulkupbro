@@ -1,14 +1,25 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
+
+const isCapacitorBuild = process.env.CAPACITOR_BUILD === '1';
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  ...(isCapacitorBuild
+    ? {
+        output: 'export',
+        trailingSlash: true,
+        images: {
+          unoptimized: true,
+        },
+      }
+    : {
+        cacheComponents: true,
+        partialPrefetching: true,
+      }),
   turbopack: {
     rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
+      '*.css': {
+        loaders: ['@tailwindcss/turbopack'],
+        as: '*.css',
       },
     },
   },

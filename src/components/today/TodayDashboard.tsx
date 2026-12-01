@@ -21,6 +21,7 @@ import {
 import { CalorieTargetModal } from '@/components/modals/CalorieTargetModal';
 import { MealModal } from '@/components/modals/MealModal';
 import { WeightModal } from '@/components/modals/WeightModal';
+import { FitnessActivityCard } from '@/components/today/FitnessActivityCard';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { useBulkLog } from '@/context/BulkLogContext';
@@ -666,6 +667,9 @@ function TodayDashboardContent() {
               })}
             </div>
           </section>
+
+          {/* Compact Health Connect Fitness Activity */}
+          <FitnessActivityCard />
         </div>
       </div>
 

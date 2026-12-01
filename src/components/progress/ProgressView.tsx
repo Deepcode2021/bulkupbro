@@ -17,6 +17,7 @@ import {
 import { CalorieBarChart } from '@/components/charts/CalorieBarChart';
 import { WeightLineChart } from '@/components/charts/WeightLineChart';
 import { WeightModal } from '@/components/modals/WeightModal';
+import { FitnessProgressSection } from '@/components/progress/FitnessProgressSection';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { useBulkLog } from '@/context/BulkLogContext';
 import {
@@ -730,6 +731,9 @@ function ProgressViewContent() {
           </div>
         </section>
       </div>
+
+      {/* Imported Health Connect Fitness Charts & Weight Comparison */}
+      <FitnessProgressSection />
 
       <WeightModal
         open={weightModalOpen}

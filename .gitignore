@@ -13,9 +13,14 @@
 # testing
 /coverage
 
-# next.js
+# next.js & capacitor
 /.next/
 /out/
+/.capacitor-api-stash/
+/android/app/src/main/assets/public/
+/android/.gradle/
+/android/build/
+/android/app/build/
 
 # production
 /build

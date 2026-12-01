@@ -17,6 +17,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { FitnessConnectionsSection } from '@/components/profile/FitnessConnectionsSection';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { useBulkLog } from '@/context/BulkLogContext';
@@ -988,6 +989,9 @@ function ProfileViewContent() {
           }}
         />
       </section>
+
+      {/* Fitness Connections (Android Health Connect & Cloud Sync) */}
+      <FitnessConnectionsSection />
 
       {/* D. Data Management */}
       <section

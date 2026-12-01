@@ -85,6 +85,11 @@ All charts, averages, insights, and milestones are computed strictly from real r
 - **Body Stats**: Manage **Height**, **Starting weight**, **Target weight**, and view **Current weight** automatically derived from your latest weigh-in.
 - **Bulking Goals**: Configure an optional **Daily calorie target** and **Preferred weekly weight-gain rate** (% of bodyweight per week, with `0.25%`, `0.5%`, `0.75%`, `1.0%` presets and calculated weekly pace estimate). Includes a clear note that `0.5%/wk` is a steady-bulking pacing guide rather than a guaranteed muscle-growth rate.
 - **Meal Calorie Distribution**: Customize how your daily calorie target is split across **Breakfast** (`25%`), **Lunch** (`30%`), **Snacks** (`15%`), and **Dinner** (`30%`) with stepper/input controls, live calorie previews, strict `100%` total validation, and one-click **Restore default** without altering historical intake records.
+- **Fitness Connections (Android Health Connect & Cloud Sync)**:
+  - Connect **Samsung Health** and **Google Fit** through Android **Health Connect** (packaged via Capacitor + custom native Kotlin bridge).
+  - View per-type foreground permissions (`Steps`, `Active Calories`, `Body Weight`, `Exercise Sessions`), manual **Sync Now**, visibility toggle, and **Clear imported fitness data**.
+  - Optional **Supabase** cloud sync (`POST /api/fitness/sync`, `GET /api/fitness/summary`, PostgreSQL + Row Level Security in `supabase/migrations/001_fitness_sync.sql`) or clearly labelled **Local-only mode**.
+  - Full setup & Samsung device testing instructions in [docs/ANDROID_HEALTH_CONNECT.md](docs/ANDROID_HEALTH_CONNECT.md).
 - **Data Management**:
   - **Export JSON**: Download a full versioned backup (`bulklog-backup-YYYY-MM-DD.json`).
   - **Export CSV**: Download chronological daily records (`bulklog-records-YYYY-MM-DD.csv`).

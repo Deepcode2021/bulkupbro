@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout/AppShell';
 import { BulkLogProvider } from '@/context/BulkLogContext';
+import { FitnessProvider } from '@/context/FitnessContext';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,7 +18,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         suppressHydrationWarning
       >
         <BulkLogProvider>
-          <AppShell>{children}</AppShell>
+          <FitnessProvider>
+            <AppShell>{children}</AppShell>
+          </FitnessProvider>
         </BulkLogProvider>
       </body>
     </html>
