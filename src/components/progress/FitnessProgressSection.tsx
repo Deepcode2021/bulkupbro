@@ -117,7 +117,7 @@ export function FitnessProgressSection() {
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-[#969B94]">
-            Health Connect data (Samsung Health &amp; Google Fit) kept separate from meal calorie targets.
+            Companion-synced Health Connect data (Samsung Health &amp; Google Fit), kept separate from meal calorie targets.
           </p>
         </div>
 
@@ -294,7 +294,7 @@ export function FitnessProgressSection() {
               </div>
             ) : (
               <p className="rounded-lg border border-dashed border-[#2A2E2A] px-3.5 py-4 text-center text-xs text-[#696E67]">
-                No imported weight readings yet. Sync Health Connect weight data to compare side-by-side with your manual logs.
+                No imported weight readings yet. Weight entries uploaded by the Android companion via Cloud Sync will appear here for comparison.
               </p>
             )}
           </div>

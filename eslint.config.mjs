@@ -11,8 +11,6 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
-    "android/**",
-    ".capacitor-api-stash/**",
     "next-env.d.ts",
   ]),
 ]);

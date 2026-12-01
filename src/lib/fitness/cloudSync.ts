@@ -1,10 +1,5 @@
-import { isAndroidNativeRuntime } from '@/lib/healthConnect/bridge';
-import { getCloudConfig, isCloudSyncConfigured } from '@/lib/fitness/cloudConfig';
-import {
-  supabaseFetchFitnessRecords,
-  supabaseRefreshSession,
-  supabaseUpsertFitnessRecords,
-} from '@/lib/fitness/supabaseRest';
+import { isCloudSyncConfigured } from '@/lib/fitness/cloudConfig';
+import { supabaseRefreshSession } from '@/lib/fitness/supabaseRest';
 import type { CloudUserSession, FitnessRecord } from '@/types/fitness';
 
 export interface CloudSyncUploadResult {
@@ -21,13 +16,6 @@ async function ensureFreshSession(
     return session;
   }
   return supabaseRefreshSession(session.refreshToken);
-}
-
-function shouldUseServerApiEndpoint(): boolean {
-  const { fitnessApiUrl } = getCloudConfig();
-  if (fitnessApiUrl) return true;
-  // Web runtime uses same-origin Next.js API routes; Capacitor uses Supabase RLS directly unless fitnessApiUrl is set
-  return !isAndroidNativeRuntime();
 }
 
 export async function uploadFitnessRecordsToCloud(
@@ -47,43 +35,31 @@ export async function uploadFitnessRecordsToCloud(
     };
   }
 
-  if (shouldUseServerApiEndpoint()) {
-    const { fitnessApiUrl } = getCloudConfig();
-    const endpoint = `${fitnessApiUrl}/api/fitness/sync`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${freshSession.accessToken}`,
-      },
-      body: JSON.stringify({ records }),
-    });
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(
-        errBody.error || `API sync failed with HTTP ${res.status}.`
-      );
-    }
-    const json = (await res.json()) as {
-      records?: FitnessRecord[];
-      syncedAt?: string;
-    };
-    return {
-      syncedRecords: json.records ?? records,
-      session: freshSession,
-      syncedAt: json.syncedAt ?? new Date().toISOString(),
-    };
+  const res = await fetch('/api/fitness/sync', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${freshSession.accessToken}`,
+    },
+    body: JSON.stringify({ records }),
+  });
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(
+      errBody.error || `API sync failed with HTTP ${res.status}.`
+    );
   }
 
-  const syncedRecords = await supabaseUpsertFitnessRecords(
-    freshSession.accessToken,
-    freshSession.userId,
-    records
-  );
+  const json = (await res.json()) as {
+    records?: FitnessRecord[];
+    syncedAt?: string;
+  };
+
   return {
-    syncedRecords,
+    syncedRecords: json.records ?? records,
     session: freshSession,
-    syncedAt: new Date().toISOString(),
+    syncedAt: json.syncedAt ?? new Date().toISOString(),
   };
 }
 
@@ -97,39 +73,28 @@ export async function fetchCloudFitnessRecords(
   }
 
   const freshSession = await ensureFreshSession(session);
+  const params = new URLSearchParams();
+  if (startTimeIso) params.set('startTimeIso', startTimeIso);
+  if (endTimeIso) params.set('endTimeIso', endTimeIso);
+  const query = params.toString() ? `?${params.toString()}` : '';
 
-  if (shouldUseServerApiEndpoint()) {
-    const { fitnessApiUrl } = getCloudConfig();
-    const params = new URLSearchParams();
-    if (startTimeIso) params.set('startTimeIso', startTimeIso);
-    if (endTimeIso) params.set('endTimeIso', endTimeIso);
-    const query = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetch(`${fitnessApiUrl}/api/fitness/summary${query}`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${freshSession.accessToken}`,
-      },
-    });
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(
-        errBody.error || `Failed to load cloud summary (${res.status}).`
-      );
-    }
-    const json = (await res.json()) as { records?: FitnessRecord[] };
-    return {
-      records: json.records ?? [],
-      session: freshSession,
-    };
+  const res = await fetch(`/api/fitness/summary${query}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${freshSession.accessToken}`,
+    },
+  });
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(
+      errBody.error || `Failed to load cloud summary (${res.status}).`
+    );
   }
 
-  const records = await supabaseFetchFitnessRecords(
-    freshSession.accessToken,
-    startTimeIso,
-    endTimeIso
-  );
+  const json = (await res.json()) as { records?: FitnessRecord[] };
   return {
-    records,
+    records: json.records ?? [],
     session: freshSession,
   };
 }

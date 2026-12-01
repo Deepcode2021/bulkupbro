@@ -4,9 +4,7 @@ import React, {
   createContext,
   use,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -19,7 +17,6 @@ import {
 import {
   buildFitnessDailySummaries,
   mergeNormalizedFitnessRecords,
-  normalizeHealthConnectRecord,
 } from '@/lib/fitness/normalization';
 import {
   clearImportedFitnessRecords,
@@ -31,40 +28,23 @@ import {
   saveFitnessData,
 } from '@/lib/fitness/storage';
 import { supabaseSignIn, supabaseSignUp } from '@/lib/fitness/supabaseRest';
-import {
-  type AvailabilityResponse,
-  checkHealthConnectAvailability,
-  getHealthConnectPermissionStatus,
-  isAndroidNativeRuntime,
-  openHealthConnectSettings,
-  readHealthConnectData,
-  requestHealthConnectPermissions,
-} from '@/lib/healthConnect/bridge';
 import type {
   CloudUserSession,
   FitnessDailySummary,
   FitnessRecord,
-  FitnessRecordType,
   FitnessStorageData,
 } from '@/types/fitness';
 
 interface FitnessContextValue {
   isHydrated: boolean;
-  isAndroidNative: boolean;
   isCloudConfigured: boolean;
-  availability: AvailabilityResponse;
   fitnessData: FitnessStorageData;
   summariesByDate: Record<string, FitnessDailySummary>;
+  detectedSources: string[];
   cloudSession: CloudUserSession | null;
   isSyncing: boolean;
-  refreshStatus: () => Promise<void>;
-  openSettingsOrInstall: () => Promise<void>;
-  connectHealthConnect: () => Promise<void>;
-  disconnectHealthConnect: () => void;
-  syncNow: () => Promise<void>;
+  syncFromCloud: () => Promise<void>;
   retryCloudSync: () => Promise<void>;
-  pullCloudRecords: () => Promise<void>;
-  toggleEnabledType: (type: FitnessRecordType) => void;
   toggleShowImportedData: () => void;
   clearImportedData: () => void;
   recordWeightResolution: (
@@ -88,32 +68,19 @@ const getClientReady = () => true;
 const getServerReady = () => false;
 
 const SERVER_FITNESS_DATA = createInitialFitnessData();
-const DEFAULT_WEB_AVAILABILITY: AvailabilityResponse = {
-  status: 'UNAVAILABLE_IN_WEB',
-  sdkStatusCode: -1,
-  providerPackageName: 'com.google.android.apps.healthdata',
-};
-
 const asyncNoop = async () => {};
 const syncNoop = () => {};
 
 const SERVER_VALUE: FitnessContextValue = {
   isHydrated: false,
-  isAndroidNative: false,
   isCloudConfigured: false,
-  availability: DEFAULT_WEB_AVAILABILITY,
   fitnessData: SERVER_FITNESS_DATA,
   summariesByDate: {},
+  detectedSources: [],
   cloudSession: null,
   isSyncing: false,
-  refreshStatus: asyncNoop,
-  openSettingsOrInstall: asyncNoop,
-  connectHealthConnect: asyncNoop,
-  disconnectHealthConnect: syncNoop,
-  syncNow: asyncNoop,
+  syncFromCloud: asyncNoop,
   retryCloudSync: asyncNoop,
-  pullCloudRecords: asyncNoop,
-  toggleEnabledType: syncNoop,
   toggleShowImportedData: syncNoop,
   clearImportedData: syncNoop,
   recordWeightResolution: syncNoop,
@@ -148,17 +115,9 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
   const [cloudSession, setCloudSession] = useState<CloudUserSession | null>(
     () => loadCloudSession()
   );
-  const [availability, setAvailability] = useState<AvailabilityResponse>(
-    DEFAULT_WEB_AVAILABILITY
-  );
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const isAndroidNative = isAndroidNativeRuntime();
   const isCloudConfigured = isCloudSyncConfigured();
-  const fitnessDataRef = useRef(fitnessData);
-  useEffect(() => {
-    fitnessDataRef.current = fitnessData;
-  }, [fitnessData]);
 
   const commitFitnessData = useCallback(
     (updater: (prev: FitnessStorageData) => FitnessStorageData) => {
@@ -170,106 +129,6 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
-
-  const getEnabledTypes = useCallback(
-    (source: FitnessStorageData): FitnessRecordType[] =>
-      (Object.keys(source.connection.enabledTypes) as FitnessRecordType[]).filter(
-        (key) => source.connection.enabledTypes[key]
-      ),
-    []
-  );
-
-  const refreshStatus = useCallback(async () => {
-    const avail = await checkHealthConnectAvailability();
-    setAvailability(avail);
-
-    if (avail.status !== 'AVAILABLE') {
-      return;
-    }
-
-    const enabled = getEnabledTypes(fitnessDataRef.current);
-    if (enabled.length === 0) return;
-
-    try {
-      const perm = await getHealthConnectPermissionStatus(enabled);
-      commitFitnessData((prev) => ({
-        ...prev,
-        permissionStatus: {
-          ...prev.permissionStatus,
-          ...perm.statusByType,
-        },
-        connection: {
-          ...prev.connection,
-          connected:
-            prev.connection.connected &&
-            Object.values(perm.statusByType).some((s) => s === 'GRANTED'),
-        },
-      }));
-    } catch {
-      // Keep prior state if permission check fails transiently
-    }
-  }, [commitFitnessData, getEnabledTypes]);
-
-  // Refresh Health Connect status on mount and when returning from Android settings
-  useEffect(() => {
-    let active = true;
-
-    const syncStatus = () => {
-      void checkHealthConnectAvailability().then(async (avail) => {
-        if (!active) return;
-        setAvailability(avail);
-        if (avail.status !== 'AVAILABLE') return;
-
-        const enabled = getEnabledTypes(fitnessDataRef.current);
-        if (enabled.length === 0) return;
-        try {
-          const perm = await getHealthConnectPermissionStatus(enabled);
-          if (!active) return;
-          commitFitnessData((prev) => ({
-            ...prev,
-            permissionStatus: {
-              ...prev.permissionStatus,
-              ...perm.statusByType,
-            },
-            connection: {
-              ...prev.connection,
-              connected:
-                prev.connection.connected &&
-                Object.values(perm.statusByType).some((s) => s === 'GRANTED'),
-            },
-          }));
-        } catch {
-          // Keep prior state if permission check fails transiently
-        }
-      });
-    };
-
-    syncStatus();
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncStatus();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      active = false;
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [commitFitnessData, getEnabledTypes]);
-
-  const openSettingsOrInstall = useCallback(async () => {
-    try {
-      await openHealthConnectSettings();
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Could not open Health Connect settings.',
-        'error'
-      );
-    }
-  }, [showToast]);
 
   const flushCloudQueue = useCallback(
     async (
@@ -308,217 +167,71 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
     [commitFitnessData, isCloudConfigured]
   );
 
-  const performReadAndMerge = useCallback(
-    async (sourceSnapshot: FitnessStorageData) => {
-      const enabledTypes = getEnabledTypes(sourceSnapshot);
-      if (enabledTypes.length === 0) {
-        showToast('Enable at least one fitness data type before syncing.', 'info');
-        return;
-      }
-
-      setIsSyncing(true);
-      try {
-        const end = new Date();
-        const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
-        const rawResponse = await readHealthConnectData({
-          types: enabledTypes,
-          startTimeIso: start.toISOString(),
-          endTimeIso: end.toISOString(),
-        });
-
-        const userId = cloudSession?.userId ?? 'local';
-        const syncedAt = rawResponse.syncedAt || new Date().toISOString();
-        const normalizedIncoming = rawResponse.records
-          .map((item) => normalizeHealthConnectRecord(item, userId, syncedAt))
-          .filter((item): item is FitnessRecord => item !== null);
-
-        const updatedQueue = mergeNormalizedFitnessRecords(
-          sourceSnapshot.pendingSyncQueue,
-          normalizedIncoming
-        );
-
-        const nextPerm = { ...sourceSnapshot.permissionStatus };
-        for (const revoked of rawResponse.revokedTypes) {
-          nextPerm[revoked] = 'DENIED';
-        }
-
-        const anyGranted = Object.values(nextPerm).some((s) => s === 'GRANTED');
-        const hasWarnings =
-          rawResponse.warnings.length > 0 || rawResponse.revokedTypes.length > 0;
-
-        commitFitnessData((prev) => ({
-          ...prev,
-          permissionStatus: nextPerm,
-          records: mergeNormalizedFitnessRecords(prev.records, normalizedIncoming),
-          pendingSyncQueue: isCloudConfigured ? updatedQueue : prev.pendingSyncQueue,
-          connection: {
-            ...prev.connection,
-            connected: anyGranted,
-            lastSyncAt: syncedAt,
-            lastSyncStatus: hasWarnings ? 'partial' : 'success',
-            lastSyncMessage:
-              rawResponse.revokedTypes.length > 0
-                ? `Missing permission for: ${rawResponse.revokedTypes.join(', ')}`
-                : rawResponse.warnings[0] ??
-                  `Synced ${normalizedIncoming.length} Health Connect ${
-                    normalizedIncoming.length === 1 ? 'record' : 'records'
-                  }.`,
-          },
-        }));
-
-        if (isCloudConfigured && cloudSession && updatedQueue.length > 0) {
-          const cloudRes = await flushCloudQueue(updatedQueue, cloudSession);
-          if (cloudRes.errorMessage) {
-            showToast(
-              `Saved locally. Cloud sync queued (${cloudRes.errorMessage})`,
-              'info'
-            );
-            return;
-          }
-        }
-
-        showToast(
-          normalizedIncoming.length > 0
-            ? `Synced ${normalizedIncoming.length} fitness ${
-                normalizedIncoming.length === 1 ? 'record' : 'records'
-              }`
-            : 'Health Connect sync complete (no new records found)'
-        );
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'Health Connect sync failed.';
-        commitFitnessData((prev) => ({
-          ...prev,
-          connection: {
-            ...prev.connection,
-            lastSyncStatus: 'error',
-            lastSyncMessage: msg,
-          },
-        }));
-        showToast(msg, 'error');
-      } finally {
-        setIsSyncing(false);
-      }
-    },
-    [
-      cloudSession,
-      commitFitnessData,
-      flushCloudQueue,
-      getEnabledTypes,
-      isCloudConfigured,
-      showToast,
-    ]
-  );
-
-  const connectHealthConnect = useCallback(async () => {
-    const avail = await checkHealthConnectAvailability();
-    setAvailability(avail);
-
-    if (avail.status !== 'AVAILABLE') {
+  const syncFromCloud = useCallback(async () => {
+    if (!isCloudConfigured || !cloudSession) {
       showToast(
-        avail.status === 'UNAVAILABLE_IN_WEB'
-          ? 'Health Connect requires the BulkLog Android app.'
-          : 'Health Connect is not installed or needs an update on this device.',
+        isCloudConfigured
+          ? 'Sign in to Cloud Sync first to fetch companion data.'
+          : 'Cloud synchronization is not configured (local-only mode).',
         'info'
       );
       return;
     }
 
-    const enabledTypes = getEnabledTypes(fitnessData);
-    if (enabledTypes.length === 0) {
-      showToast('Select at least one fitness data type to connect.', 'info');
-      return;
-    }
-
+    setIsSyncing(true);
     try {
-      const permResult = await requestHealthConnectPermissions(enabledTypes);
-      const anyGranted = Object.values(permResult.statusByType).some(
-        (s) => s === 'GRANTED'
+      const end = new Date();
+      const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const { records, session } = await fetchCloudFitnessRecords(
+        cloudSession,
+        start.toISOString(),
+        end.toISOString()
       );
+      if (session.accessToken !== cloudSession.accessToken) {
+        saveCloudSession(session);
+        setCloudSession(session);
+      }
 
-      const updatedState: FitnessStorageData = {
-        ...fitnessData,
-        permissionStatus: {
-          ...fitnessData.permissionStatus,
-          ...permResult.statusByType,
-        },
+      const syncedAt = new Date().toISOString();
+      commitFitnessData((prev) => ({
+        ...prev,
+        records: mergeNormalizedFitnessRecords(prev.records, records),
         connection: {
-          ...fitnessData.connection,
-          connected: anyGranted,
-          lastSyncStatus: anyGranted ? fitnessData.connection.lastSyncStatus : 'error',
-          lastSyncMessage: anyGranted
-            ? fitnessData.connection.lastSyncMessage
-            : 'No Health Connect permissions were granted.',
+          ...prev.connection,
+          lastSyncAt: syncedAt,
+          lastSyncStatus: 'success',
+          lastSyncMessage:
+            records.length > 0
+              ? `Loaded ${records.length} synced fitness ${
+                  records.length === 1 ? 'record' : 'records'
+                }.`
+              : 'Connected to cloud — no companion uploads in the last 30 days yet.',
         },
-      };
+      }));
 
-      saveFitnessData(updatedState);
-      setFitnessData(updatedState);
-
-      if (!anyGranted) {
-        showToast('Permissions denied. No fitness data was imported.', 'info');
-        return;
-      }
-
-      await performReadAndMerge(updatedState);
+      showToast(
+        records.length > 0
+          ? `Synced ${records.length} fitness ${
+              records.length === 1 ? 'record' : 'records'
+            }`
+          : 'Connected — no companion uploads found yet'
+      );
     } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Failed to request Health Connect permissions.',
-        'error'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Could not fetch cloud fitness records.';
+      commitFitnessData((prev) => ({
+        ...prev,
+        connection: {
+          ...prev.connection,
+          lastSyncStatus: 'error',
+          lastSyncMessage: msg,
+        },
+      }));
+      showToast(msg, 'error');
+    } finally {
+      setIsSyncing(false);
     }
-  }, [fitnessData, getEnabledTypes, performReadAndMerge, showToast]);
-
-  const syncNow = useCallback(async () => {
-    if (!isAndroidNative) {
-      if (isCloudConfigured && cloudSession) {
-        setIsSyncing(true);
-        try {
-          const { records, session } = await fetchCloudFitnessRecords(cloudSession);
-          if (session.accessToken !== cloudSession.accessToken) {
-            saveCloudSession(session);
-            setCloudSession(session);
-          }
-          commitFitnessData((prev) => ({
-            ...prev,
-            records: mergeNormalizedFitnessRecords(prev.records, records),
-            connection: {
-              ...prev.connection,
-              lastSyncAt: new Date().toISOString(),
-              lastSyncStatus: 'success',
-              lastSyncMessage: `Loaded ${records.length} cloud-synced records.`,
-            },
-          }));
-          showToast(`Synced ${records.length} cloud records`);
-        } catch (err) {
-          showToast(
-            err instanceof Error ? err.message : 'Cloud sync failed.',
-            'error'
-          );
-        } finally {
-          setIsSyncing(false);
-        }
-        return;
-      }
-      showToast(
-        'Direct Health Connect sync runs inside the BulkLog Android app.',
-        'info'
-      );
-      return;
-    }
-
-    await performReadAndMerge(fitnessData);
-  }, [
-    cloudSession,
-    commitFitnessData,
-    fitnessData,
-    isAndroidNative,
-    isCloudConfigured,
-    performReadAndMerge,
-    showToast,
-  ]);
+  }, [cloudSession, commitFitnessData, isCloudConfigured, showToast]);
 
   const retryCloudSync = useCallback(async () => {
     if (!isCloudConfigured || !cloudSession) {
@@ -530,7 +243,7 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
         ? fitnessData.pendingSyncQueue
         : fitnessData.records;
     if (queue.length === 0) {
-      showToast('No local fitness records waiting to sync.', 'info');
+      showToast('No pending fitness records to upload.', 'info');
       return;
     }
     setIsSyncing(true);
@@ -539,7 +252,7 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
       if (res.errorMessage) {
         showToast(res.errorMessage, 'error');
       } else {
-        showToast(`Synchronized ${queue.length} records to cloud`);
+        showToast(`Uploaded ${queue.length} records to cloud`);
       }
     } finally {
       setIsSyncing(false);
@@ -553,64 +266,6 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
     showToast,
   ]);
 
-  const pullCloudRecords = useCallback(async () => {
-    if (!isCloudConfigured || !cloudSession) return;
-    setIsSyncing(true);
-    try {
-      const { records, session } = await fetchCloudFitnessRecords(cloudSession);
-      if (session.accessToken !== cloudSession.accessToken) {
-        saveCloudSession(session);
-        setCloudSession(session);
-      }
-      commitFitnessData((prev) => ({
-        ...prev,
-        records: mergeNormalizedFitnessRecords(prev.records, records),
-        connection: {
-          ...prev.connection,
-          lastSyncAt: new Date().toISOString(),
-          lastSyncStatus: 'success',
-          lastSyncMessage: `Retrieved ${records.length} records from cloud.`,
-        },
-      }));
-      showToast(`Retrieved ${records.length} fitness records from cloud`);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Could not fetch cloud records.',
-        'error'
-      );
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [cloudSession, commitFitnessData, isCloudConfigured, showToast]);
-
-  const disconnectHealthConnect = useCallback(() => {
-    commitFitnessData((prev) => ({
-      ...prev,
-      connection: {
-        ...prev.connection,
-        connected: false,
-        lastSyncMessage: 'Disconnected from Health Connect.',
-      },
-    }));
-    showToast('Health Connect disconnected', 'info');
-  }, [commitFitnessData, showToast]);
-
-  const toggleEnabledType = useCallback(
-    (type: FitnessRecordType) => {
-      commitFitnessData((prev) => ({
-        ...prev,
-        connection: {
-          ...prev.connection,
-          enabledTypes: {
-            ...prev.connection.enabledTypes,
-            [type]: !prev.connection.enabledTypes[type],
-          },
-        },
-      }));
-    },
-    [commitFitnessData]
-  );
-
   const toggleShowImportedData = useCallback(() => {
     commitFitnessData((prev) => ({
       ...prev,
@@ -623,7 +278,7 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
 
   const clearImportedData = useCallback(() => {
     setFitnessData((prev) => clearImportedFitnessRecords(prev));
-    showToast('Imported fitness data cleared', 'info');
+    showToast('Imported fitness cache cleared', 'info');
   }, [showToast]);
 
   const recordWeightResolution = useCallback(
@@ -689,24 +344,28 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
     [fitnessData.records]
   );
 
+  const detectedSources = useMemo(() => {
+    const sources = new Set<string>();
+    for (const rec of fitnessData.records) {
+      for (const part of rec.source_app.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) sources.add(trimmed);
+      }
+    }
+    return Array.from(sources);
+  }, [fitnessData.records]);
+
   const value = useMemo<FitnessContextValue>(
     () => ({
       isHydrated: true,
-      isAndroidNative,
       isCloudConfigured,
-      availability,
       fitnessData,
       summariesByDate,
+      detectedSources,
       cloudSession,
       isSyncing,
-      refreshStatus,
-      openSettingsOrInstall,
-      connectHealthConnect,
-      disconnectHealthConnect,
-      syncNow,
+      syncFromCloud,
       retryCloudSync,
-      pullCloudRecords,
-      toggleEnabledType,
       toggleShowImportedData,
       clearImportedData,
       recordWeightResolution,
@@ -715,21 +374,14 @@ function FitnessClientProvider({ children }: { children: React.ReactNode }) {
       signOutCloud,
     }),
     [
-      isAndroidNative,
       isCloudConfigured,
-      availability,
       fitnessData,
       summariesByDate,
+      detectedSources,
       cloudSession,
       isSyncing,
-      refreshStatus,
-      openSettingsOrInstall,
-      connectHealthConnect,
-      disconnectHealthConnect,
-      syncNow,
+      syncFromCloud,
       retryCloudSync,
-      pullCloudRecords,
-      toggleEnabledType,
       toggleShowImportedData,
       clearImportedData,
       recordWeightResolution,

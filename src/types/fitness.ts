@@ -6,18 +6,6 @@ export type FitnessRecordType =
 
 export type FitnessUnit = 'steps' | 'kcal' | 'kg' | 'minutes';
 
-export type HealthConnectAvailabilityStatus =
-  | 'AVAILABLE'
-  | 'NOT_INSTALLED'
-  | 'NOT_SUPPORTED'
-  | 'UNAVAILABLE_IN_WEB';
-
-export type FitnessPermissionStatus =
-  | 'GRANTED'
-  | 'DENIED'
-  | 'UNAVAILABLE'
-  | 'UNKNOWN';
-
 export interface RawHealthConnectRecord {
   record_type: FitnessRecordType | string;
   value: number;
@@ -59,8 +47,6 @@ export interface FitnessDailySummary {
 }
 
 export interface FitnessConnectionSettings {
-  connected: boolean;
-  enabledTypes: Record<FitnessRecordType, boolean>;
   lastSyncAt: string | null;
   lastSyncStatus: 'idle' | 'success' | 'partial' | 'error';
   lastSyncMessage: string | null;
@@ -78,7 +64,6 @@ export interface WeightConflictResolution {
 export interface FitnessStorageData {
   version: number;
   connection: FitnessConnectionSettings;
-  permissionStatus: Record<FitnessRecordType, FitnessPermissionStatus>;
   records: FitnessRecord[];
   pendingSyncQueue: FitnessRecord[];
   weightResolutions: Record<string, WeightConflictResolution>;
@@ -104,7 +89,7 @@ export const FITNESS_TYPE_META: Array<{
   {
     key: 'steps',
     label: 'Steps',
-    description: 'Daily step totals aggregated across Samsung Health & Google Fit',
+    description: 'Daily step totals uploaded by the Android sync companion',
   },
   {
     key: 'active_calories',

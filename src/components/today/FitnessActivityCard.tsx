@@ -23,13 +23,12 @@ export function FitnessActivityCard() {
   const { data, todayKey, setWeightEntry, showToast } = useBulkLog();
   const {
     isHydrated,
-    isAndroidNative,
     isCloudConfigured,
     cloudSession,
     fitnessData,
     summariesByDate,
     isSyncing,
-    syncNow,
+    syncFromCloud,
     recordWeightResolution,
   } = useFitness();
 
@@ -63,7 +62,7 @@ export function FitnessActivityCard() {
   }
 
   const hasAnyImportedData = fitnessData.records.length > 0;
-  const canSyncHere = isAndroidNative || (isCloudConfigured && Boolean(cloudSession));
+  const canRefreshCloud = isCloudConfigured && Boolean(cloudSession);
 
   const latestWeightDisplay =
     todaySummary?.latestWeightKg !== null &&
@@ -96,21 +95,23 @@ export function FitnessActivityCard() {
             <p className="text-[11px] text-[#969B94]">
               {fitnessData.connection.lastSyncAt
                 ? `Last sync: ${formatLocalTimeFromUtc(fitnessData.connection.lastSyncAt)}`
-                : 'Health Connect · Not synced yet'}
+                : isCloudConfigured
+                  ? 'Companion sync · Not synced yet'
+                  : 'Local-only mode · Companion sync inactive'}
             </p>
           </div>
         </div>
 
-        {canSyncHere ? (
+        {canRefreshCloud ? (
           <button
             type="button"
-            onClick={() => void syncNow()}
+            onClick={() => void syncFromCloud()}
             disabled={isSyncing}
-            aria-label="Sync fitness activity"
+            aria-label="Refresh synced fitness activity"
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A2E2A] bg-[#202320] px-2.5 py-1.5 text-xs font-medium text-[#F5F5F0] transition-colors hover:border-[#3A403A] hover:bg-[#262A26] disabled:opacity-60"
           >
             <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Syncing' : 'Sync'}</span>
+            <span>{isSyncing ? 'Syncing' : 'Refresh'}</span>
           </button>
         ) : (
           <Link
@@ -123,7 +124,7 @@ export function FitnessActivityCard() {
         )}
       </div>
 
-      {hasAnyImportedData || fitnessData.connection.connected ? (
+      {hasAnyImportedData || canRefreshCloud ? (
         <div className="mt-4 space-y-3">
           <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-xl border border-[#2A2E2A] bg-[#202320] p-3">
@@ -160,7 +161,7 @@ export function FitnessActivityCard() {
             <div className="rounded-xl border border-[#2A2E2A] bg-[#202320] p-3">
               <div className="flex items-center gap-1.5 text-[11px] text-[#969B94]">
                 <Scale className="h-3 w-3 text-[#969B94]" />
-                <span>HC Weight</span>
+                <span>Imported Wt</span>
               </div>
               <p className="mt-1.5 text-base font-semibold tabular-nums text-[#F5F5F0]">
                 {latestWeightDisplay}
@@ -234,7 +235,6 @@ export function FitnessActivityCard() {
             </div>
           ) : null}
 
-          {/* Offer quick import if no manual weight logged today yet */}
           {manualTodayKg === null &&
           todaySummary?.latestWeightKg !== null &&
           todaySummary?.latestWeightKg !== undefined ? (
@@ -265,13 +265,13 @@ export function FitnessActivityCard() {
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-[#2A2E2A] bg-[#202320]/40 px-3.5 py-3">
           <p className="text-xs text-[#969B94]">
-            Connect Samsung Health or Google Fit via Health Connect in Profile to see daily steps, active burn, and scale imports.
+            Configure Cloud Sync in Profile and connect an independent Android Health Connect sync companion to display Samsung Health &amp; Google Fit activity here.
           </p>
           <Link
             href="/profile#fitness-connections"
             className="text-xs font-semibold text-[#B7F36B] hover:underline"
           >
-            Connect Health Connect
+            Setup Fitness Sync
           </Link>
         </div>
       )}

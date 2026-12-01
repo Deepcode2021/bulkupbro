@@ -85,11 +85,10 @@ All charts, averages, insights, and milestones are computed strictly from real r
 - **Body Stats**: Manage **Height**, **Starting weight**, **Target weight**, and view **Current weight** automatically derived from your latest weigh-in.
 - **Bulking Goals**: Configure an optional **Daily calorie target** and **Preferred weekly weight-gain rate** (% of bodyweight per week, with `0.25%`, `0.5%`, `0.75%`, `1.0%` presets and calculated weekly pace estimate). Includes a clear note that `0.5%/wk` is a steady-bulking pacing guide rather than a guaranteed muscle-growth rate.
 - **Meal Calorie Distribution**: Customize how your daily calorie target is split across **Breakfast** (`25%`), **Lunch** (`30%`), **Snacks** (`15%`), and **Dinner** (`30%`) with stepper/input controls, live calorie previews, strict `100%` total validation, and one-click **Restore default** without altering historical intake records.
-- **Fitness Connections (Android Health Connect & Cloud Sync)**:
-  - Connect **Samsung Health** and **Google Fit** through Android **Health Connect** (packaged via Capacitor + custom native Kotlin bridge).
-  - View per-type foreground permissions (`Steps`, `Active Calories`, `Body Weight`, `Exercise Sessions`), manual **Sync Now**, visibility toggle, and **Clear imported fitness data**.
-  - Optional **Supabase** cloud sync (`POST /api/fitness/sync`, `GET /api/fitness/summary`, PostgreSQL + Row Level Security in `supabase/migrations/001_fitness_sync.sql`) or clearly labelled **Local-only mode**.
-  - Full setup & Samsung device testing instructions in [docs/ANDROID_HEALTH_CONNECT.md](docs/ANDROID_HEALTH_CONNECT.md).
+- **Fitness Connections (Android Companion Sync & Supabase)**:
+  - BulkLog remains exclusively a browser-based Next.js web application. Because browsers cannot access Android **Health Connect**, **Samsung Health**, or **Google Fit** directly, synced activity and weight records arrive from a separate, minimal Android companion utility via BulkLog's authenticated backend endpoints (`POST /api/fitness/sync`, `GET /api/fitness/summary`).
+  - Supports **Local-only mode** out of the box (clearly labelled when Supabase is unconfigured), or optional **Supabase** sign-in (`public.fitness_records` with Row Level Security in [supabase/migrations/001_fitness_sync.sql](supabase/migrations/001_fitness_sync.sql)), **Refresh Synced Data**, detected source summary, dashboard visibility toggle, and **Clear Cached Fitness Data**.
+  - Full architecture, device setup, and companion API specifications in [docs/ANDROID_HEALTH_CONNECT.md](docs/ANDROID_HEALTH_CONNECT.md).
 - **Data Management**:
   - **Export JSON**: Download a full versioned backup (`bulklog-backup-YYYY-MM-DD.json`).
   - **Export CSV**: Download chronological daily records (`bulklog-records-YYYY-MM-DD.csv`).
@@ -116,15 +115,22 @@ All charts, averages, insights, and milestones are computed strictly from real r
 ```text
 src/
 ├── app/
+│   ├── api/fitness/
+│   │   ├── summary/route.ts        # GET authenticated synced fitness summary
+│   │   └── sync/route.ts           # POST companion Health Connect ingestion API
+│   ├── apple-icon.png              # Apple touch app icon
+│   ├── favicon.ico                 # Classic favicon
 │   ├── globals.css                 # Dark design tokens, scrollbar, modal/toast animations
-│   ├── layout.tsx                  # Root layout & BulkLogProvider wrapper
+│   ├── icon.svg                    # Vector app favicon
+│   ├── layout.tsx                  # Root layout, BulkLogProvider & FitnessProvider
 │   ├── page.tsx                    # Today dashboard route (/)
 │   ├── progress/page.tsx           # Progress & analytics route (/progress)
 │   ├── history/page.tsx            # History calendar & inspector route (/history)
-│   └── profile/page.tsx            # Profile, goals, units & data route (/profile)
+│   └── profile/page.tsx            # Profile, goals, units & connections (/profile)
 ├── components/
 │   ├── charts/
 │   │   ├── CalorieBarChart.tsx     # Custom responsive SVG daily calorie bar chart
+│   │   ├── FitnessBarChart.tsx     # Custom SVG synced Steps / Active kcal / Exercise chart
 │   │   └── WeightLineChart.tsx     # Custom responsive SVG bodyweight & trend line chart
 │   ├── history/
 │   │   └── HistoryView.tsx         # Calendar + historical day editor
@@ -137,10 +143,13 @@ src/
 │   ├── onboarding/
 │   │   └── OnboardingView.tsx      # First-time setup flow
 │   ├── profile/
+│   │   ├── FitnessConnectionsSection.tsx # Local-only / Supabase companion sync controls
 │   │   └── ProfileView.tsx         # Units, body stats, goals & backup management
 │   ├── progress/
+│   │   ├── FitnessProgressSection.tsx # Companion-synced activity & recovery charts
 │   │   └── ProgressView.tsx        # Charts, weekly summary, consistency, insights & milestones
 │   ├── today/
+│   │   ├── FitnessActivityCard.tsx # Compact Steps, Active kcal & weight-conflict card
 │   │   └── TodayDashboard.tsx      # Main daily logging dashboard
 │   └── ui/
 │       ├── BrandMark.tsx           # Custom SVG BulkLog emblem
@@ -148,26 +157,43 @@ src/
 │       ├── PageSkeleton.tsx        # Hydration skeleton placeholder
 │       └── ToastContainer.tsx      # Floating save/error toast notifications
 ├── context/
-│   └── BulkLogContext.tsx          # SSR-safe client state, localStorage sync & actions
+│   ├── BulkLogContext.tsx          # SSR-safe client state, localStorage sync & actions
+│   └── FitnessContext.tsx          # Cloud sync state, cached fitness records & weight conflict resolution
 ├── lib/
+│   ├── fitness/
+│   │   ├── cloudConfig.ts          # Optional Supabase environment detection
+│   │   ├── cloudSync.ts            # Same-origin /api/fitness/* client calls & retry queue
+│   │   ├── normalization.ts        # Canonical Health Connect normalization & deduplication
+│   │   ├── storage.ts              # bulklog_fitness_v1 & bulklog_cloud_session_v1 persistence
+│   │   └── supabaseRest.ts         # Supabase Auth JWT verification & PostgREST helpers
 │   ├── analytics.ts                # Pure analytics, trend math, consistency & insights
 │   ├── dates.ts                    # Local YYYY-MM-DD calendar & DST-safe noon Date helpers
 │   ├── storage.ts                  # Versioned localStorage persistence, validation & CSV/JSON export
 │   └── units.ts                    # kg/lb and cm/ft·in conversion & formatting helpers
 └── types/
-    └── bulklog.ts                  # Domain TypeScript types & meal category metadata
+    ├── bulklog.ts                  # Domain TypeScript types & meal category metadata
+    └── fitness.ts                  # Companion Health Connect, daily summary & cloud session types
+
+supabase/
+└── migrations/
+    └── 001_fitness_sync.sql        # public.fitness_records schema, unique constraint & RLS
+
+docs/
+└── ANDROID_HEALTH_CONNECT.md       # Web-only + independent Android companion API guide
 ```
 
 ---
 
 ## Data Architecture & Storage
 
-- **Storage Key**: `bulklog_data_v1`
-- **Canonical Units**: Weights are stored in `kg` and heights in `cm`; display units (`weightUnit`, `heightUnit`) only transform rendered values and form inputs.
+- **Core Storage Key**: `bulklog_data_v1` (meals, manual weigh-ins, profile goals, and meal calorie splits).
+- **Synced Fitness Cache Keys**: `bulklog_fitness_v1` (companion-imported activity & weigh-in cache plus manual-vs-imported conflict resolutions) and `bulklog_cloud_session_v1` (optional Supabase Auth session). Core food/manual weight tracking never touches or mixes with `bulklog_fitness_v1`.
+- **Optional Cloud Table**: `public.fitness_records` (`supabase/migrations/001_fitness_sync.sql`) with unique deduplication constraint `(user_id, record_type, external_record_id)` and Row Level Security (`auth.uid() = user_id`).
+- **Canonical Units**: Weights are stored in `kg`, heights in `cm`, activity energy in `kcal`, and workouts in `minutes`; display units (`weightUnit`, `heightUnit`) only transform rendered values and form inputs.
 - **Local Calendar Safety**: Daily records are keyed by local `YYYY-MM-DD` dates (`formatLocalDateKey`) with date arithmetic anchored at local noon (`parseLocalDateKey`) to avoid UTC or Daylight Saving Time boundary bugs.
 - **Empty Record Pruning**: Clearing all entries on a day automatically removes empty record shells so storage stays compact.
-- **SSR & Hydration Safety**: `BulkLogContext` uses `useSyncExternalStore` to provide deterministic server output before hydrating `localStorage` and local dates on the client, plus `storage` event listeners to keep multiple open tabs synchronized.
-- **Decoupled Logic**: Pure persistence (`src/lib/storage.ts`) and calculation (`src/lib/analytics.ts`) modules are separated from UI components, allowing a future backend API to replace `localStorage` cleanly.
+- **SSR & Hydration Safety**: `BulkLogContext` and `FitnessContext` use `useSyncExternalStore` to provide deterministic server output before hydrating `localStorage` and local dates on the client, plus `storage` event listeners to keep multiple open tabs synchronized.
+- **Separate Food & Activity Totals**: Imported active calories burned are surfaced as movement context and never subtracted from daily meal calorie targets.
 
 ### Stored JSON Schema (`v1`)
 

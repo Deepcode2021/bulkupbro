@@ -9,9 +9,7 @@ import {
   FITNESS_STORAGE_KEY,
   FITNESS_STORAGE_VERSION,
   type FitnessConnectionSettings,
-  type FitnessPermissionStatus,
   type FitnessRecord,
-  type FitnessRecordType,
   type FitnessStorageData,
   type WeightConflictResolution,
 } from '@/types/fitness';
@@ -20,23 +18,10 @@ export function createInitialFitnessData(): FitnessStorageData {
   return {
     version: FITNESS_STORAGE_VERSION,
     connection: {
-      connected: false,
-      enabledTypes: {
-        steps: true,
-        active_calories: true,
-        weight: true,
-        exercise: true,
-      },
       lastSyncAt: null,
       lastSyncStatus: 'idle',
       lastSyncMessage: null,
       showImportedData: true,
-    },
-    permissionStatus: {
-      steps: 'UNKNOWN',
-      active_calories: 'UNKNOWN',
-      weight: 'UNKNOWN',
-      exercise: 'UNKNOWN',
     },
     records: [],
     pendingSyncQueue: [],
@@ -48,28 +33,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function sanitizePermissionStatus(value: unknown): FitnessPermissionStatus {
-  if (
-    value === 'GRANTED' ||
-    value === 'DENIED' ||
-    value === 'UNAVAILABLE'
-  ) {
-    return value;
-  }
-  return 'UNKNOWN';
-}
-
 function sanitizeConnection(raw: unknown): FitnessConnectionSettings {
   const base = createInitialFitnessData().connection;
   if (!isPlainObject(raw)) return base;
-
-  const rawEnabled = isPlainObject(raw.enabledTypes) ? raw.enabledTypes : {};
-  const enabledTypes: Record<FitnessRecordType, boolean> = {
-    steps: rawEnabled.steps !== false,
-    active_calories: rawEnabled.active_calories !== false,
-    weight: rawEnabled.weight !== false,
-    exercise: rawEnabled.exercise !== false,
-  };
 
   const syncStatus =
     raw.lastSyncStatus === 'success' ||
@@ -79,8 +45,6 @@ function sanitizeConnection(raw: unknown): FitnessConnectionSettings {
       : 'idle';
 
   return {
-    connected: Boolean(raw.connected),
-    enabledTypes,
     lastSyncAt:
       typeof raw.lastSyncAt === 'string' && raw.lastSyncAt
         ? raw.lastSyncAt
@@ -151,19 +115,9 @@ export function normalizeFitnessStorageData(raw: unknown): FitnessStorageData {
   const base = createInitialFitnessData();
   if (!isPlainObject(raw)) return base;
 
-  const rawPerm = isPlainObject(raw.permissionStatus)
-    ? raw.permissionStatus
-    : {};
-
   return {
     version: FITNESS_STORAGE_VERSION,
     connection: sanitizeConnection(raw.connection),
-    permissionStatus: {
-      steps: sanitizePermissionStatus(rawPerm.steps),
-      active_calories: sanitizePermissionStatus(rawPerm.active_calories),
-      weight: sanitizePermissionStatus(rawPerm.weight),
-      exercise: sanitizePermissionStatus(rawPerm.exercise),
-    },
     records: sanitizeRecordsArray(raw.records),
     pendingSyncQueue: sanitizeRecordsArray(raw.pendingSyncQueue),
     weightResolutions: sanitizeWeightResolutions(raw.weightResolutions),
